@@ -200,6 +200,172 @@ func registerShapes() {
             blackHole(dispose)
         }
     }
+
+    // MARK: UI-shaped graphs (small arity, tree aggregation, 2-pass layout, environment fields)
+
+    // 4-ary tree of depth 5 (1024 leaves → 256 → 64 → 16 → 4 → 1 = 1365 computeds);
+    // mutating 1 leaf dirties only its O(log N) ancestor path (6 computeds).
+    benchmark("ui/view tree (4-ary ×1365, 1 leaf → root)") {
+        let leaves = (0..<1024).map { Signal($0) }
+        var layer: [Computed<DisplayMetrics>] = leaves.map { leaf in
+            Computed { DisplayMetrics(count: 1, checksum: leaf.value, maxDepth: 1) }
+        }
+        while layer.count > 1 {
+            let prev = layer
+            layer = stride(from: 0, to: prev.count, by: 4).map { i in
+                let a = prev[i], b = prev[i + 1], c = prev[i + 2], d = prev[i + 3]
+                return Computed {
+                    let va = a.value, vb = b.value, vc = c.value, vd = d.value
+                    return DisplayMetrics(
+                        count: va.count &+ vb.count &+ vc.count &+ vd.count,
+                        checksum: va.checksum &+ vb.checksum &+ vc.checksum &+ vd.checksum,
+                        maxDepth: max(max(va.maxDepth, vb.maxDepth), max(vc.maxDepth, vd.maxDepth)) &+ 1
+                    )
+                }
+            }
+        }
+        let root = layer[0]
+        blackHole(root.value)
+        var i = 0
+        return {
+            leaves[i].value &+= 1
+            i = (i + 1) & 1023
+            blackHole(root.value)
+        }
+    }
+
+    // 4-ary 2-pass layout (341 nodes: top-down proposedWidth + bottom-up Size); full resize
+    benchmark("ui/layout 2-pass (4-ary ×341, resize)") {
+        let proposedRoot = Signal(400)
+        var proposedLayers: [[Computed<Int>]] = [[Computed { proposedRoot.value }]]
+        for _ in 0..<4 {
+            let parents = proposedLayers.last!
+            var children: [Computed<Int>] = []
+            children.reserveCapacity(parents.count * 4)
+            for p in parents {
+                for _ in 0..<4 {
+                    children.append(Computed { p.value &- 4 })
+                }
+            }
+            proposedLayers.append(children)
+        }
+        let leafProposed = proposedLayers.last!
+        let contents = (0..<256).map { Signal(1000 &+ $0) }
+        var sizeLayer: [Computed<LayoutSize>] = (0..<256).map { i in
+            let prop = leafProposed[i], content = contents[i]
+            return Computed {
+                let w = prop.value
+                let c = content.value
+                return LayoutSize(width: min(w, c), height: c / max(1, w) &+ 1)
+            }
+        }
+        while sizeLayer.count > 1 {
+            let prev = sizeLayer
+            sizeLayer = stride(from: 0, to: prev.count, by: 4).map { i in
+                let a = prev[i], b = prev[i + 1], c = prev[i + 2], d = prev[i + 3]
+                return Computed {
+                    let va = a.value, vb = b.value, vc = c.value, vd = d.value
+                    return LayoutSize(
+                        width: max(max(va.width, vb.width), max(vc.width, vd.width)),
+                        height: va.height &+ vb.height &+ vc.height &+ vd.height
+                    )
+                }
+            }
+        }
+        let rootSize = sizeLayer[0]
+        blackHole(rootSize.value)
+        var w = 400
+        return {
+            w = w == 400 ? 420 : 400
+            proposedRoot.value = w
+            blackHole(rootSize.value)
+        }
+    }
+
+    // Same 4-ary 2-pass layout tree; mutating a leaf without changing its resulting Size cuts off relayout
+    benchmark("ui/layout 2-pass (4-ary ×341, leaf cutoff)") {
+        let proposedRoot = Signal(400)
+        var proposedLayers: [[Computed<Int>]] = [[Computed { proposedRoot.value }]]
+        for _ in 0..<4 {
+            let parents = proposedLayers.last!
+            var children: [Computed<Int>] = []
+            children.reserveCapacity(parents.count * 4)
+            for p in parents {
+                for _ in 0..<4 {
+                    children.append(Computed { p.value &- 4 })
+                }
+            }
+            proposedLayers.append(children)
+        }
+        let leafProposed = proposedLayers.last!
+        let contents = (0..<256).map { _ in Signal(0) }
+        var sizeLayer: [Computed<LayoutSize>] = (0..<256).map { i in
+            let prop = leafProposed[i], content = contents[i]
+            return Computed {
+                let w = prop.value
+                let lines = (content.value / 1000) &+ 1
+                return LayoutSize(width: w, height: lines &* 20)
+            }
+        }
+        while sizeLayer.count > 1 {
+            let prev = sizeLayer
+            sizeLayer = stride(from: 0, to: prev.count, by: 4).map { i in
+                let a = prev[i], b = prev[i + 1], c = prev[i + 2], d = prev[i + 3]
+                return Computed {
+                    let va = a.value, vb = b.value, vc = c.value, vd = d.value
+                    return LayoutSize(
+                        width: max(max(va.width, vb.width), max(vc.width, vd.width)),
+                        height: va.height &+ vb.height &+ vc.height &+ vd.height
+                    )
+                }
+            }
+        }
+        let rootSize = sizeLayer[0]
+        blackHole(rootSize.value)
+        var i = 0
+        var tick = 0
+        return {
+            tick = (tick &+ 1) % 100
+            contents[i].value = tick
+            i = (i + 1) & 255
+            blackHole(rootSize.value)
+        }
+    }
+
+    // Idiomatic Signals Env: 8 per-field Signals → 1024 views (128 per field) → 4-ary root tree
+    benchmark("ui/environment (8 fields → 1024 views)") {
+        let fields = (0..<8).map { _ in Signal(0) }
+        var layer: [Computed<Int>] = (0..<1024).map { i in
+            let field = fields[i & 7]
+            return Computed { field.value &+ i }
+        }
+        while layer.count > 1 {
+            let prev = layer
+            layer = stride(from: 0, to: prev.count, by: 4).map { i in
+                let a = prev[i], b = prev[i + 1], c = prev[i + 2], d = prev[i + 3]
+                return Computed { a.value &+ b.value &+ c.value &+ d.value }
+            }
+        }
+        let root = layer[0]
+        blackHole(root.value)
+        var f = 0
+        return {
+            fields[f].value &+= 1
+            f = (f + 1) & 7
+            blackHole(root.value)
+        }
+    }
+}
+
+struct DisplayMetrics: Equatable {
+    var count: Int
+    var checksum: Int
+    var maxDepth: Int
+}
+
+struct LayoutSize: Equatable {
+    var width: Int
+    var height: Int
 }
 
 // the two libraries spell batching and scopes differently

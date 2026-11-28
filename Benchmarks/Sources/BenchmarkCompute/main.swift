@@ -60,6 +60,89 @@ struct SumAll: Rule {
     var value: Int { inputs.reduce(0) { $0 &+ $1.value } }
 }
 
+struct Sum4: Rule {
+    @Attribute var a: Int
+    @Attribute var b: Int
+    @Attribute var c: Int
+    @Attribute var d: Int
+    var value: Int { a &+ b &+ c &+ d }
+}
+
+struct DisplayMetrics: Equatable {
+    var count: Int
+    var checksum: Int
+    var maxDepth: Int
+}
+
+struct LeafMetrics: Rule {
+    @Attribute var input: Int
+    var value: DisplayMetrics { DisplayMetrics(count: 1, checksum: input, maxDepth: 1) }
+}
+
+struct CombineMetrics4: Rule {
+    @Attribute var a: DisplayMetrics
+    @Attribute var b: DisplayMetrics
+    @Attribute var c: DisplayMetrics
+    @Attribute var d: DisplayMetrics
+    var value: DisplayMetrics {
+        let va = a, vb = b, vc = c, vd = d
+        return DisplayMetrics(
+            count: va.count &+ vb.count &+ vc.count &+ vd.count,
+            checksum: va.checksum &+ vb.checksum &+ vc.checksum &+ vd.checksum,
+            maxDepth: max(max(va.maxDepth, vb.maxDepth), max(vc.maxDepth, vd.maxDepth)) &+ 1
+        )
+    }
+}
+
+struct LayoutSize: Equatable {
+    var width: Int
+    var height: Int
+}
+
+struct LeafLayout: Rule {
+    @Attribute var proposed: Int
+    @Attribute var content: Int
+    var value: LayoutSize {
+        let w = proposed
+        let c = content
+        return LayoutSize(width: min(w, c), height: c / max(1, w) &+ 1)
+    }
+}
+
+struct LeafLayoutCutoff: Rule {
+    @Attribute var proposed: Int
+    @Attribute var content: Int
+    var value: LayoutSize {
+        let lines = (content / 1000) &+ 1
+        return LayoutSize(width: proposed, height: lines &* 20)
+    }
+}
+
+struct CombineLayout4: Rule {
+    @Attribute var a: LayoutSize
+    @Attribute var b: LayoutSize
+    @Attribute var c: LayoutSize
+    @Attribute var d: LayoutSize
+    var value: LayoutSize {
+        let va = a, vb = b, vc = c, vd = d
+        return LayoutSize(
+            width: max(max(va.width, vb.width), max(vc.width, vd.width)),
+            height: va.height &+ vb.height &+ vc.height &+ vd.height
+        )
+    }
+}
+
+struct EnvValues: Equatable {
+    var f0 = 0
+    var f1 = 0
+    var f2 = 0
+    var f3 = 0
+    var f4 = 0
+    var f5 = 0
+    var f6 = 0
+    var f7 = 0
+}
+
 struct SameTimes100: Rule {
     @Attribute var input: Int
     var value: Int {
@@ -343,6 +426,140 @@ func registerBenchmarks() {
         return {
             flag.value.toggle()
             blackHole(c.value)
+        }
+    }
+
+    // MARK: UI-shaped graphs (small arity, tree aggregation, 2-pass layout, environment fields)
+
+    benchmark("ui/view tree (4-ary ×1365, 1 leaf → root)") {
+        let leaves = (0..<1024).map { Attribute(value: $0) }
+        var layer = leaves.map { Attribute(LeafMetrics(input: $0)) }
+        while layer.count > 1 {
+            let prev = layer
+            layer = stride(from: 0, to: prev.count, by: 4).map { i in
+                Attribute(CombineMetrics4(a: prev[i], b: prev[i + 1], c: prev[i + 2], d: prev[i + 3]))
+            }
+        }
+        let root = layer[0]
+        blackHole(root.value)
+        var i = 0
+        return {
+            leaves[i].value &+= 1
+            i = (i + 1) & 1023
+            blackHole(root.value)
+        }
+    }
+
+    benchmark("ui/layout 2-pass (4-ary ×341, resize)") {
+        let proposedRoot = Attribute(value: 400)
+        var proposedLayers: [[Attribute<Int>]] = [[Attribute(Plus(input: proposedRoot, k: 0))]]
+        for _ in 0..<4 {
+            let parents = proposedLayers.last!
+            var children: [Attribute<Int>] = []
+            children.reserveCapacity(parents.count * 4)
+            for p in parents {
+                for _ in 0..<4 {
+                    children.append(Attribute(Plus(input: p, k: -4)))
+                }
+            }
+            proposedLayers.append(children)
+        }
+        let leafProposed = proposedLayers.last!
+        let contents = (0..<256).map { Attribute(value: 1000 &+ $0) }
+        var sizeLayer = (0..<256).map { i in
+            Attribute(LeafLayout(proposed: leafProposed[i], content: contents[i]))
+        }
+        while sizeLayer.count > 1 {
+            let prev = sizeLayer
+            sizeLayer = stride(from: 0, to: prev.count, by: 4).map { i in
+                Attribute(CombineLayout4(a: prev[i], b: prev[i + 1], c: prev[i + 2], d: prev[i + 3]))
+            }
+        }
+        let rootSize = sizeLayer[0]
+        blackHole(rootSize.value)
+        var w = 400
+        return {
+            w = w == 400 ? 420 : 400
+            proposedRoot.value = w
+            blackHole(rootSize.value)
+        }
+    }
+
+    benchmark("ui/layout 2-pass (4-ary ×341, leaf cutoff)") {
+        let proposedRoot = Attribute(value: 400)
+        var proposedLayers: [[Attribute<Int>]] = [[Attribute(Plus(input: proposedRoot, k: 0))]]
+        for _ in 0..<4 {
+            let parents = proposedLayers.last!
+            var children: [Attribute<Int>] = []
+            children.reserveCapacity(parents.count * 4)
+            for p in parents {
+                for _ in 0..<4 {
+                    children.append(Attribute(Plus(input: p, k: -4)))
+                }
+            }
+            proposedLayers.append(children)
+        }
+        let leafProposed = proposedLayers.last!
+        let contents = (0..<256).map { _ in Attribute(value: 0) }
+        var sizeLayer = (0..<256).map { i in
+            Attribute(LeafLayoutCutoff(proposed: leafProposed[i], content: contents[i]))
+        }
+        while sizeLayer.count > 1 {
+            let prev = sizeLayer
+            sizeLayer = stride(from: 0, to: prev.count, by: 4).map { i in
+                Attribute(CombineLayout4(a: prev[i], b: prev[i + 1], c: prev[i + 2], d: prev[i + 3]))
+            }
+        }
+        let rootSize = sizeLayer[0]
+        blackHole(rootSize.value)
+        var i = 0
+        var tick = 0
+        return {
+            tick = (tick &+ 1) % 100
+            contents[i].value = tick
+            i = (i + 1) & 255
+            blackHole(rootSize.value)
+        }
+    }
+
+    // Idiomatic AG Env: single Attribute<EnvValues> projected with field offset attributes
+    benchmark("ui/environment (8 fields → 1024 views)") {
+        let env = Attribute(value: EnvValues())
+        let fields: [Attribute<Int>] = [
+            env[keyPath: \.f0],
+            env[keyPath: \.f1],
+            env[keyPath: \.f2],
+            env[keyPath: \.f3],
+            env[keyPath: \.f4],
+            env[keyPath: \.f5],
+            env[keyPath: \.f6],
+            env[keyPath: \.f7],
+        ]
+        var layer = (0..<1024).map { i in Attribute(Plus(input: fields[i & 7], k: i)) }
+        while layer.count > 1 {
+            let prev = layer
+            layer = stride(from: 0, to: prev.count, by: 4).map { i in
+                Attribute(Sum4(a: prev[i], b: prev[i + 1], c: prev[i + 2], d: prev[i + 3]))
+            }
+        }
+        let root = layer[0]
+        blackHole(root.value)
+        var f = 0
+        return {
+            var v = env.value
+            switch f {
+            case 0: v.f0 &+= 1
+            case 1: v.f1 &+= 1
+            case 2: v.f2 &+= 1
+            case 3: v.f3 &+= 1
+            case 4: v.f4 &+= 1
+            case 5: v.f5 &+= 1
+            case 6: v.f6 &+= 1
+            default: v.f7 &+= 1
+            }
+            env.value = v
+            f = (f + 1) & 7
+            blackHole(root.value)
         }
     }
 }
