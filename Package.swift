@@ -16,6 +16,15 @@ let package = Package(
     targets: [
         .target(name: "AbeliaSignalsTLS"),
 
+        .target(
+            name: "AbeliaSignalsUninit",
+            swiftSettings: [
+                .enableUpcomingFeature("ApproachableConcurrency"),
+                .enableExperimentalFeature("RawLayout"),
+                .enableExperimentalFeature("BuiltinModule"),
+            ]
+        ),
+
         .macro(
             name: "AbeliaSignalsMacros",
             dependencies: [
@@ -29,6 +38,7 @@ let package = Package(
             name: "AbeliaSignals",
             dependencies: [
                 "AbeliaSignalsTLS",
+                "AbeliaSignalsUninit",
                 "AbeliaSignalsMacros",
             ],
             swiftSettings: [
