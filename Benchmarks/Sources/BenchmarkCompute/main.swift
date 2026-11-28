@@ -6,9 +6,10 @@
 //
 //   signal   = Attribute(value:)            read/write `.value`
 //   computed = Attribute(SomeRule())         inputs are @Attribute fields (or attributes read in `value`)
+//   effect   = flagged Void Rule + `subgraph.update(flags: .all)` (SwiftUI's side-effect model)
 //
-// Skipped: effects (AttributeGraph has none), create benchmarks (attributes live in the
-// subgraph until it's invalidated, so creating millions just grows the graph).
+// Skipped: create benchmarks (attributes live in the subgraph until it's invalidated,
+// so creating millions just grows the graph).
 //
 //   swift run -c release BenchmarkCompute            → checks + all benchmarks
 //   swift run -c release BenchmarkCompute check      → checks only
@@ -165,6 +166,35 @@ final class Counter {
     var runs = 0
 }
 
+struct SinkEffect: Rule {
+    @Attribute var input: Int
+    let sink: Counter
+    var value: Void {
+        sink.runs &+= input
+    }
+}
+
+struct BlackHoleEffect: Rule {
+    @Attribute var input: Int
+    var value: Void {
+        blackHole(input)
+    }
+}
+
+struct EqualsInt: Rule {
+    @Attribute var input: Int
+    let target: Int
+    var value: Bool { input == target }
+}
+
+struct SelectedEffect: Rule {
+    @Attribute var isSelected: Bool
+    let sink: Counter
+    var value: Void {
+        if isSelected { sink.runs &+= 1 }
+    }
+}
+
 struct CountedSum2: Rule {
     @Attribute var a: Int
     @Attribute var b: Int
@@ -240,6 +270,26 @@ func runChecks() {
             blackHole(d.value)
         }
         checks.append(("still live: diamond value after 5 writes", 16, d.value))
+    }
+    do {
+        let sub = Subgraph(graph: Subgraph.current!.graph)
+        let prev = Subgraph.current
+        Subgraph.current = sub
+        let selected = Attribute(value: -1)
+        let sink = Counter()
+        for i in 0..<10 {
+            let isSel = Attribute(EqualsInt(input: selected, target: i))
+            let eff = Attribute(SelectedEffect(isSelected: isSel, sink: sink))
+            eff.flags = .all
+        }
+        sub.update(flags: .all)
+        Subgraph.current = prev
+        selected.value = 3
+        sub.update(flags: .all)
+        selected.value = 7
+        sub.update(flags: .all)
+        sub.invalidate()
+        checks.append(("flagged effect + subgraph.update: select fires 2×", 2, sink.runs))
     }
 
     print("check                                                                    expected  actual")
@@ -318,6 +368,25 @@ func registerBenchmarks() {
         return {
             s.value &+= 1
             for c in subs { blackHole(c.value) }
+        }
+    }
+
+    benchmark("shape/fan-out 1→1000 effects (immediate)") {
+        let sub = Subgraph(graph: Subgraph.current!.graph)
+        let prev = Subgraph.current
+        Subgraph.current = sub
+        let s = Attribute(value: 0)
+        let sink = Counter()
+        for _ in 0..<1000 {
+            let eff = Attribute(SinkEffect(input: s, sink: sink))
+            eff.flags = .all
+        }
+        sub.update(flags: .all)
+        Subgraph.current = prev
+        return {
+            s.value &+= 1
+            sub.update(flags: .all)
+            blackHole(sink.runs)
         }
     }
 
@@ -426,6 +495,66 @@ func registerBenchmarks() {
         return {
             flag.value.toggle()
             blackHole(c.value)
+        }
+    }
+
+    // MARK: Solid-style: flagged Void rules in an isolated Subgraph, flushed via `sub.update(flags: .all)`
+
+    benchmark("solid/create + dispose 1000 rows") {
+        let g = Subgraph.current!.graph
+        return {
+            let sub = Subgraph(graph: g)
+            let prev = Subgraph.current
+            Subgraph.current = sub
+            for i in 0..<1000 {
+                let label = Attribute(value: i)
+                let eff = Attribute(BlackHoleEffect(input: label))
+                eff.flags = .all
+            }
+            sub.update(flags: .all)
+            Subgraph.current = prev
+            sub.invalidate()
+        }
+    }
+
+    benchmark("solid/update every 10th row (1000 rows, batched)") {
+        let sub = Subgraph(graph: Subgraph.current!.graph)
+        let prev = Subgraph.current
+        Subgraph.current = sub
+        let labels = (0..<1000).map { Attribute(value: $0) }
+        let sink = Counter()
+        for label in labels {
+            let eff = Attribute(SinkEffect(input: label, sink: sink))
+            eff.flags = .all
+        }
+        sub.update(flags: .all)
+        Subgraph.current = prev
+        return {
+            for i in stride(from: 0, to: 1000, by: 10) { labels[i].value &+= 1 }
+            sub.update(flags: .all)
+            blackHole(sink.runs)
+        }
+    }
+
+    benchmark("solid/select row (1000 rows)") {
+        let sub = Subgraph(graph: Subgraph.current!.graph)
+        let prev = Subgraph.current
+        Subgraph.current = sub
+        let selected = Attribute(value: -1)
+        let sink = Counter()
+        for i in 0..<1000 {
+            let isSelected = Attribute(EqualsInt(input: selected, target: i))
+            let eff = Attribute(SelectedEffect(isSelected: isSelected, sink: sink))
+            eff.flags = .all
+        }
+        sub.update(flags: .all)
+        Subgraph.current = prev
+        var next = 0
+        return {
+            selected.value = next
+            next = (next + 1) % 1000
+            sub.update(flags: .all)
+            blackHole(sink.runs)
         }
     }
 
