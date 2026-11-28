@@ -14,7 +14,11 @@ public final class Signal<T>: ReactiveNode {
     // generic path.
     @inlinable
     public var value: T {
-        get { trackedRead() }
+        _read {
+            checkNotUpdating()
+            Node.current?.trackRead(node)
+            yield _value
+        }
         set {
             checkNotUpdating()
             if let equals, equals(_value, newValue) { return }
@@ -24,17 +28,11 @@ public final class Signal<T>: ReactiveNode {
     }
 
     @inlinable
-    func trackedRead() -> T {
-        checkNotUpdating()
-        // this should start an immediate effect batch
-        Node.current?.trackRead(node)
-        return _value
-    }
-
-    @inlinable
     public var peek: T {
-        checkNotUpdating()
-        return _value
+        _read {
+            checkNotUpdating()
+            yield _value
+        }
     }
 
     /// Mutates the value in place (no copy-on-write copy for collections), then notifies sinks
@@ -95,7 +93,7 @@ public final class Signal<T>: ReactiveNode {
     // property wrapper: these can't be in an extension
     @inlinable
     public var wrappedValue: T {
-        get { value }
+        _read { yield value }
         set { value = newValue }
     }
 
@@ -118,7 +116,11 @@ extension Signal where T: Equatable {
 
     @inlinable
     public var value: T {
-        get { trackedRead() }
+        _read {
+            checkNotUpdating()
+            Node.current?.trackRead(node)
+            yield _value
+        }
         set {
             checkNotUpdating()
             if usesDefaultEquality {
@@ -152,7 +154,7 @@ extension Signal where T: Equatable {
     // picks the `==` fast path of `value`
     @inlinable
     public var wrappedValue: T {
-        get { value }
+        _read { yield value }
         set { value = newValue }
     }
 }
