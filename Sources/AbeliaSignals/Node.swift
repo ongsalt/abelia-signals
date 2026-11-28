@@ -28,6 +28,7 @@ struct Node {
     @usableFromInline
     var trackingIndex: Int = 0
 
+    // faster than overriding parent method for some reason
     @usableFromInline
     let onRecompute: (ReactiveNode) -> Bool
 
@@ -59,7 +60,8 @@ struct Node {
     @inlinable
     var isEffect: Bool { flags.contains(.effect) }
 
-    // exempted from mark dirty
+    // effect: exempted from mark dirty preventing cycle
+    // computed: cycle detection + trap
     @inlinable
     var isRunning: Bool {
         get { flags.contains(.running) }
@@ -241,13 +243,10 @@ extension NodeRef {
     // for computed to check dirty
     @inlinable
     func pull() -> Bool {
-        // start a pull context to detect cycle
-        PullContext.with(node: self) {
-            switch pointee.state {
-            case .clean: return false
-            case .dirty: return recompute()
-            case .maybe: return pullMaybe()
-            }
+        switch pointee.state {
+        case .clean: return false
+        case .dirty: return recompute()
+        case .maybe: return pullMaybe()
         }
     }
 
@@ -290,9 +289,12 @@ extension NodeRef {
     // state == .dirty or a source changed
     @inlinable
     func recompute() -> Bool {
+        if _slowPath(pointee.isRunning) { cycleDetected() }
+        pointee.isRunning = true
         let changed = owner._withUnsafeGuaranteedRef { s in
             pointee.onRecompute(s)
         }
+        pointee.isRunning = false
 
         // we are clean now, so a sink pulling us later gets `false` back;
         // tell the ones still waiting that we really changed
@@ -319,4 +321,11 @@ extension NodeRef {
         // a run still in progress (a node disposed mid-run) must not index past the end
         pointee.trackingIndex = 0
     }
+}
+
+// kept out of line
+@usableFromInline
+@inline(never)
+func cycleDetected() -> Never {
+    fatalError("cycle detected in dependency graph")
 }

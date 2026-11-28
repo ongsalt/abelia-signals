@@ -774,4 +774,48 @@ struct Correctness {
             s.update { v in v += s.value }
         }
     }
+
+    @Test("cycle: direct self-cycle on Computed traps")
+    func computedSelfCycleTraps() async {
+        await #expect(processExitsWith: .failure) {
+            var c: Computed<Int>!
+            c = Computed { c.value + 1 }
+            blackHole(c.value)
+        }
+    }
+
+    @Test("cycle: non-equatable Computed cycle traps")
+    func computedNonEquatableCycleTraps() async {
+        struct Box { var n: Int }
+        await #expect(processExitsWith: .failure) {
+            var a: Computed<Box>!
+            var b: Computed<Box>!
+            a = Computed({ Box(n: b.value.n + 1) }, equals: { $0.n == $1.n })
+            b = Computed({ Box(n: a.value.n + 1) }, equals: { $0.n == $1.n })
+            blackHole(a.value)
+        }
+    }
+
+    @Test("cycle: mutual cycle on Computed traps")
+    func computedMutualCycleTraps() async {
+        await #expect(processExitsWith: .failure) {
+            var c2: Computed<Int>?
+            let c1 = Computed { (c2?.value ?? 0) + 1 }
+            c2 = Computed { c1.value + 1 }
+            blackHole(c1.value)
+        }
+    }
+
+    @Test("cycle: dynamic branch switch into .maybe sink traps")
+    func computedDynamicCycleTraps() async {
+        await #expect(processExitsWith: .failure) {
+            let flag = Signal(true)
+            var c2: Computed<Int>!
+            let c1 = Computed { flag.value ? 1 : c2.value + 1 }
+            c2 = Computed { c1.value + 1 }
+            blackHole(c2.value)
+            flag.value = false
+            blackHole(c2.value)
+        }
+    }
 }

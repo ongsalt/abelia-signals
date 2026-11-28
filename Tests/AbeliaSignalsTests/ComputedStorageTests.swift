@@ -178,4 +178,52 @@ struct ComputedStorageTests {
         #expect(seen == [0, 6])
         blackHole(e)
     }
+
+    @Test("cycle: mutual cycle on ComputedStorage traps")
+    func mutualCycleTraps() async {
+        final class Cyclic {
+            private let _a = ComputedStorage<Cyclic, Int> { $0.b + 1 }
+            var a: Int { _a.value(self) }
+
+            private let _b = ComputedStorage<Cyclic, Int> { $0.a + 1 }
+            var b: Int { _b.value(self) }
+        }
+        await #expect(processExitsWith: .failure) {
+            let obj = Cyclic()
+            blackHole(obj.a)
+        }
+    }
+
+    @Test("cycle: non-equatable self-cycle on ComputedStorage traps")
+    func nonEquatableSelfCycleTraps() async {
+        struct Box { var n: Int }
+        final class Cyclic {
+            private let _x = ComputedStorage<Cyclic, Box>(equals: { $0.n == $1.n }) {
+                Box(n: $0.x.n + 1)
+            }
+            var x: Box { _x.value(self) }
+        }
+        await #expect(processExitsWith: .failure) {
+            let obj = Cyclic()
+            blackHole(obj.x)
+        }
+    }
+
+    @Test("cycle: dynamic branch switch on ComputedStorage traps")
+    func dynamicCycleTraps() async {
+        final class DynamicCyclic {
+            @Signal var flag = true
+            private let _a = ComputedStorage<DynamicCyclic, Int> { $0.flag ? 1 : $0.b + 1 }
+            var a: Int { _a.value(self) }
+
+            private let _b = ComputedStorage<DynamicCyclic, Int> { $0.a + 1 }
+            var b: Int { _b.value(self) }
+        }
+        await #expect(processExitsWith: .failure) {
+            let obj = DynamicCyclic()
+            blackHole(obj.b)
+            obj.flag = false
+            blackHole(obj.b)
+        }
+    }
 }
