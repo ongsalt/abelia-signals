@@ -89,6 +89,11 @@ public final class Effect: ReactiveNode {
         flush.schedule(self)
     }
 
+    @inlinable
+    override func flushDirty() {
+        runEffect()
+    }
+
     // only effects with an owner the compiler can't see
     @inlinable
     func assertUsedWhereOwned() {

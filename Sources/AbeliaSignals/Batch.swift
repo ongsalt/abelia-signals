@@ -3,7 +3,7 @@ public func batch<T>(body: () -> T) -> T {
     // nested: ignored
     if ImmediateBatch.current != nil { return body() }
 
-    return withStackBuffer(of: Effect.self, capacity: 16) { queue in
+    return withStackBuffer(of: ReactiveNode.self, capacity: 16) { queue in
         withUnsafeMutablePointer(to: &queue) { queue in
             ImmediateBatch.current = queue
             defer { ImmediateBatch.current = nil }
@@ -18,9 +18,9 @@ public func batch<T>(body: () -> T) -> T {
                     i += 1
                     continue
                 }
-                let effect = queue.pointee[i]
+                let node = queue.pointee[i]
                 i += 1
-                effect.runEffect()
+                node.flushDirty()
             }
             return ret
         }

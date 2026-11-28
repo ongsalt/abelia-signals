@@ -8,6 +8,7 @@ public final class EffectScheduler {
     // guard synchronous misuse
     var isRequestingFlush: Bool = false
     var pending: [Effect] = []
+    var pendingWork: [() -> Void] = []
 
     /// `onFlushNeeded` receives `flush`: schedule it to run later (a task, the next frame, ...).
     /// Never call it synchronously
@@ -18,7 +19,16 @@ public final class EffectScheduler {
     @usableFromInline
     func add(_ effect: Effect) {
         pending.append(effect)
+        requestFlushIfNeeded()
+    }
 
+    @usableFromInline
+    func schedule(_ work: @escaping () -> Void) {
+        pendingWork.append(work)
+        requestFlushIfNeeded()
+    }
+
+    func requestFlushIfNeeded() {
         if !hasPendingFlush {
             hasPendingFlush = true
             isRequestingFlush = true
@@ -32,13 +42,20 @@ public final class EffectScheduler {
             !isRequestingFlush,
             "EffectScheduler: flush() called synchronously from onFlushNeeded; schedule it for later (see init)"
         )
-        while !pending.isEmpty {
-            var queue: [Effect] = []
-            swap(&queue, &pending)
-            for i in queue.indices {
-                // the queue holding the last reference means nobody owns the effect any more
-                if isKnownUniquelyReferenced(&queue[i]) { continue }
-                queue[i].runEffect()
+        while !pendingWork.isEmpty || !pending.isEmpty {
+            if !pendingWork.isEmpty {
+                var work: [() -> Void] = []
+                swap(&work, &pendingWork)
+                for fn in work { fn() }
+            }
+            if !pending.isEmpty {
+                var queue: [Effect] = []
+                swap(&queue, &pending)
+                for i in queue.indices {
+                    // the queue holding the last reference means nobody owns the effect any more
+                    if isKnownUniquelyReferenced(&queue[i]) { continue }
+                    queue[i].runEffect()
+                }
             }
         }
         hasPendingFlush = false
@@ -137,6 +154,7 @@ func scheduleFlush(_ effect: Effect, on isolation: any Actor) {
 
 }
 
+@usableFromInline
 @inline(__always)
 func runOnActor<A: Actor>(_ actor: isolated A, operation: () -> Void) {
     operation()

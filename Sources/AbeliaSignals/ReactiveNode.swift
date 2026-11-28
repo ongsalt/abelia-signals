@@ -32,6 +32,9 @@ public class ReactiveNode {
     @inlinable
     func becameDirty(confident: Bool) {}
 
+    @inlinable
+    func flushDirty() {}
+
     internal func dump() {
         print(node.pointee)
     }

@@ -146,20 +146,20 @@ extension NodeRef {
     }
 
     @inlinable
-    func withTracking<R>(_ body: () -> R) -> R {
+    func withTracking<R, E>(_ body: () throws(E) -> R) throws(E) -> R {
         let prev = Node.current
         Node.current = self
         defer { Node.current = prev }
 
         pointee.trackingIndex = 0
-        let result = body()
-
-        let keep = pointee.trackingIndex
-        while pointee.sources.count > keep {
-            unlink(at: pointee.sources.count - 1)
-            pointee.sources.removeLast()
+        defer {
+            let keep = pointee.trackingIndex
+            while pointee.sources.count > keep {
+                unlink(at: pointee.sources.count - 1)
+                pointee.sources.removeLast()
+            }
         }
-        return result
+        return try body()
     }
 
     @inlinable

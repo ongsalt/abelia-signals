@@ -11,8 +11,8 @@ extension Node {
 @usableFromInline
 enum ImmediateBatch {
     @inlinable
-    static var current: UnsafeMutablePointer<StackBuffer<Effect>>? {
-        get { abelia_tls_immediate_batch?.assumingMemoryBound(to: StackBuffer<Effect>.self) }
+    static var current: UnsafeMutablePointer<StackBuffer<ReactiveNode>>? {
+        get { abelia_tls_immediate_batch?.assumingMemoryBound(to: StackBuffer<ReactiveNode>.self) }
         set { abelia_tls_immediate_batch = newValue.map { UnsafeMutableRawPointer($0) } }
     }
 }
