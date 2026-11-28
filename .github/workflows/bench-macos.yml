@@ -1,6 +1,6 @@
 name: Benchmarks (macOS, real AttributeGraph)
 
-# v2, Apple's AttributeGraph (via OpenAttributeGraphShims), Compute and alien-signals on Node,
+# v2, Apple's AttributeGraph (via OpenAttributeGraphShims), Compute, alien-signals (Swift) and alien-signals on Node,
 # all on the same runner so the numbers are comparable with each other (not with local runs).
 # manual only: Actions → "Benchmarks (macOS, real AttributeGraph)" → Run workflow
 on:
@@ -59,16 +59,23 @@ jobs:
         with:
           node-version: 24
 
-      - name: Build v2 and AG
+      - name: Build v2, alien-swift and AG
         working-directory: Benchmarks
         run: |
           swift build -c release --product Benchmark
+          swift build -c release --product BenchmarkAlien
           swift build -c release --product BenchmarkAG
           echo "BIN=$(swift build -c release --show-bin-path)" >> "$GITHUB_ENV"
 
       - name: Run v2
         working-directory: Benchmarks
         run: mkdir -p out && "$BIN/Benchmark" | tee out/v2.txt
+
+      - name: Run alien-swift
+        working-directory: Benchmarks
+        run: |
+          set -o pipefail
+          "$BIN/BenchmarkAlien" | tee out/alien-swift.txt
 
       - name: Run AttributeGraph (checks, then benchmarks)
         working-directory: Benchmarks
@@ -110,6 +117,7 @@ jobs:
               "v2=out/v2.txt" \
               "AttributeGraph=out/ag.txt" \
               "Compute=out/compute.txt" \
+              "alien (swift)=out/alien-swift.txt" \
               "alien (node)=out/node.txt"
           } >> "$GITHUB_STEP_SUMMARY"
 
