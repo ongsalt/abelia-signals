@@ -241,10 +241,13 @@ extension NodeRef {
     // for computed to check dirty
     @inlinable
     func pull() -> Bool {
-        switch pointee.state {
-        case .clean: return false
-        case .dirty: return recompute()
-        case .maybe: return pullMaybe()
+        // start a pull context to detect cycle
+        PullContext.with(node: self) {
+            switch pointee.state {
+            case .clean: return false
+            case .dirty: return recompute()
+            case .maybe: return pullMaybe()
+            }
         }
     }
 
