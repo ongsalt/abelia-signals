@@ -37,7 +37,10 @@ public final class Effect: ReactiveNode {
     @discardableResult
     @inlinable
     public init(
-        flush: Flush? = nil, allowRecurse: Bool = false, effect: @escaping () -> Void
+        flush: Flush? = nil,
+        allowRecurse: Bool = false,
+        label: String? = nil,
+        effect: @escaping () -> Void
     ) {
         let capturedScheduler = EffectScheduler.current
         self.capturedScheduler = capturedScheduler
@@ -45,7 +48,7 @@ public final class Effect: ReactiveNode {
         self.allowRecurse = allowRecurse
         self.effect = effect
         self.innerScope = EffectScope(attached: false)
-        super.init(isEffect: true)
+        super.init(isEffect: true, label: label)
         innerScope.ownerEffect = self
         EffectScope.current?.adopt(self)
         #if DEBUG

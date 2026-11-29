@@ -27,15 +27,20 @@ public final class Computed<T>: ReactiveNode {
     @inlinable
     public convenience init(
         wrappedValue: @escaping @autoclosure () -> T,
+        label: String? = nil,
         equals: ((T, T) -> Bool)? = nil
     ) {
-        self.init(wrappedValue, equals: equals)
+        self.init(label: label, equals: equals, wrappedValue)
     }
 
     @inlinable
-    public convenience init(_ computation: @escaping () -> T, equals: ((T, T) -> Bool)? = nil) {
+    public convenience init(
+        label: String? = nil,
+        equals: ((T, T) -> Bool)? = nil,
+        _ computation: @escaping () -> T
+    ) {
         // no `self` captures
-        self.init(computation: computation, equals: equals) { wrapper in
+        self.init(computation: computation, label: label, equals: equals) { wrapper in
             unsafeDowncast(wrapper, to: Computed<T>.self).recompute()
         }
     }
@@ -43,12 +48,13 @@ public final class Computed<T>: ReactiveNode {
     @inlinable
     init(
         computation: @escaping () -> T,
+        label: String?,
         equals: ((T, T) -> Bool)?,
         onRecompute: @escaping (ReactiveNode) -> Bool
     ) {
         self.computation = computation
         self.equals = equals
-        super.init(onRecompute: onRecompute)
+        super.init(label: label, onRecompute: onRecompute)
     }
 
     @inlinable
@@ -68,16 +74,16 @@ public final class Computed<T>: ReactiveNode {
 
 extension Computed where T: Equatable {
     @inlinable
-    public convenience init(_ computation: @escaping () -> T) {
+    public convenience init(label: String? = nil, _ computation: @escaping () -> T) {
         // the recompute thunk compares with an inline `==` instead of calling `equals`
-        self.init(computation: computation, equals: ==) { wrapper in
+        self.init(computation: computation, label: label, equals: ==) { wrapper in
             unsafeDowncast(wrapper, to: Computed<T>.self).recomputeEquatable()
         }
     }
 
     @inlinable
-    public convenience init(wrappedValue: @escaping @autoclosure () -> T) {
-        self.init(wrappedValue)
+    public convenience init(wrappedValue: @escaping @autoclosure () -> T, label: String? = nil) {
+        self.init(label: label, wrappedValue)
     }
 
     // `recompute` with the default equality inlined

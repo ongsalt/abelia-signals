@@ -4,8 +4,19 @@ public struct ComputedStorage<Root: AnyObject, T>: ~Copyable {
     let storage: ComputedStorageNode<Root, T>
 
     @inlinable
-    public init(equals: ((T, T) -> Bool)? = nil, _ computation: @escaping (Root) -> T) {
-        self.storage = ComputedStorageNode(computation: computation, equals: equals) { wrapper in
+    public var label: String? {
+        get { storage.label }
+        nonmutating set { storage.label = newValue }
+    }
+
+    @inlinable
+    public init(
+        label: String? = nil,
+        equals: ((T, T) -> Bool)? = nil,
+        _ computation: @escaping (Root) -> T
+    ) {
+        self.storage = ComputedStorageNode(computation: computation, label: label, equals: equals) {
+            wrapper in
             unsafeDowncast(wrapper, to: ComputedStorageNode<Root, T>.self).recompute()
         }
     }
@@ -14,10 +25,11 @@ public struct ComputedStorage<Root: AnyObject, T>: ~Copyable {
     @_disfavoredOverload
     @inlinable
     public init(
+        label: String? = nil,
         equals: ((T, T) -> Bool)? = nil,
         _ computation: @escaping @MainActor (Root) -> T
     ) {
-        self.init(equals: equals) { root in
+        self.init(label: label, equals: equals) { root in
             nonisolated(unsafe) let root = root
             nonisolated(unsafe) var result: T?
             MainActor.assumeIsolated { result = computation(root) }
@@ -48,10 +60,11 @@ public struct ComputedStorage<Root: AnyObject, T>: ~Copyable {
 
 extension ComputedStorage where T: Equatable {
     @inlinable
-    public init(_ computation: @escaping (Root) -> T) {
+    public init(label: String? = nil, _ computation: @escaping (Root) -> T) {
         // the recompute thunk compares with an inline `==` instead of calling `equals`
         self.init(
-            storage: ComputedStorageNode(computation: computation, equals: nil) { wrapper in
+            storage: ComputedStorageNode(computation: computation, label: label, equals: nil) {
+                wrapper in
                 unsafeDowncast(wrapper, to: ComputedStorageNode<Root, T>.self).recomputeEquatable()
             }
         )
@@ -60,8 +73,8 @@ extension ComputedStorage where T: Equatable {
     @MainActor
     @_disfavoredOverload
     @inlinable
-    public init(_ computation: @escaping @MainActor (Root) -> T) {
-        self.init { root in
+    public init(label: String? = nil, _ computation: @escaping @MainActor (Root) -> T) {
+        self.init(label: label) { root in
             nonisolated(unsafe) let root = root
             nonisolated(unsafe) var result: T?
             MainActor.assumeIsolated { result = computation(root) }
@@ -89,12 +102,13 @@ final class ComputedStorageNode<Root: AnyObject, T>: ReactiveNode {
     @inlinable
     init(
         computation: @escaping (Root) -> T,
+        label: String?,
         equals: ((T, T) -> Bool)?,
         onRecompute: @escaping (ReactiveNode) -> Bool
     ) {
         self.computation = computation
         self.equals = equals
-        super.init(onRecompute: onRecompute)
+        super.init(label: label, onRecompute: onRecompute)
     }
 
     @inlinable

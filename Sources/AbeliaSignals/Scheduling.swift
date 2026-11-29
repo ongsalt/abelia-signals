@@ -66,9 +66,13 @@ extension Effect {
     @discardableResult
     @inlinable
     public convenience init(
-        scheduler: EffectScheduler, allowRecurse: Bool = false, effect: @escaping () -> Void
+        scheduler: EffectScheduler,
+        allowRecurse: Bool = false,
+        label: String? = nil,
+        effect: @escaping () -> Void
     ) {
-        self.init(flush: .scheduler(scheduler), allowRecurse: allowRecurse, effect: effect)
+        self.init(
+            flush: .scheduler(scheduler), allowRecurse: allowRecurse, label: label, effect: effect)
     }
 }
 

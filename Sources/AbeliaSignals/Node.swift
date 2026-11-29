@@ -32,6 +32,12 @@ struct Node {
     @usableFromInline
     let onRecompute: (ReactiveNode) -> Bool
 
+    #if DEBUG
+    // caller on the active evaluation stack, for reconstructing full cycle paths
+    @usableFromInline
+    var activeCaller: NodeRef? = nil
+    #endif
+
     @inlinable
     init(isEffect: Bool, onRecompute: @escaping (ReactiveNode) -> Bool) {
         self.flags = isEffect ? [.dirty, .effect] : [.dirty]
@@ -150,8 +156,16 @@ extension NodeRef {
     @inlinable
     func withTracking<R, E>(_ body: () throws(E) -> R) throws(E) -> R {
         let prev = Node.current
+        #if DEBUG
+        pointee.activeCaller = prev
+        #endif
         Node.current = self
-        defer { Node.current = prev }
+        defer {
+            Node.current = prev
+            #if DEBUG
+            pointee.activeCaller = nil
+            #endif
+        }
 
         pointee.trackingIndex = 0
         defer {
@@ -289,7 +303,7 @@ extension NodeRef {
     // state == .dirty or a source changed
     @inlinable
     func recompute() -> Bool {
-        if _slowPath(pointee.isRunning) { cycleDetected() }
+        if _slowPath(pointee.isRunning) { cycleDetected(self) }
         pointee.isRunning = true
         let changed = owner._withUnsafeGuaranteedRef { s in
             pointee.onRecompute(s)
@@ -326,6 +340,51 @@ extension NodeRef {
 // kept out of line
 @usableFromInline
 @inline(never)
-func cycleDetected() -> Never {
-    fatalError("cycle detected in dependency graph")
+func cycleDetected(_ target: NodeRef) -> Never {
+    let targetDesc = describeNode(target)
+    var lines: [String] = []
+
+    if let caller = Node.current {
+        #if DEBUG
+        var chain: [NodeRef] = [caller]
+        var cursor = caller
+        var steps = 0
+        while cursor != target, let prev = cursor.pointee.activeCaller, steps < 64 {
+            chain.append(prev)
+            cursor = prev
+            steps += 1
+        }
+        chain.reverse()
+        chain.append(target)
+        let prefix = cursor == target ? "" : "... -> "
+        let path = prefix + chain.map(describeNode).joined(separator: " -> ")
+        lines.append("cycle detected in dependency graph: \(path)")
+        #else
+        if caller == target {
+            lines.append("cycle detected in dependency graph: \(targetDesc) -> \(targetDesc) (self-cycle)")
+        } else {
+            lines.append(
+                "cycle detected in dependency graph: \(describeNode(caller)) -> \(targetDesc) (re-entered while running)"
+            )
+        }
+        #endif
+    } else {
+        lines.append("cycle detected in dependency graph: \(targetDesc) re-entered while running")
+    }
+
+    lines.append(
+        "  node: \(targetDesc) [state: \(target.pointee.state), sources: \(target.pointee.sources.count), sinks: \(target.pointee.sinks.count)]"
+    )
+    if !target.pointee.sources.isEmpty {
+        let srcs = target.pointee.sources.prefix(8).map { describeNode($0.node) }.joined(separator: ", ")
+        let more = target.pointee.sources.count > 8 ? ", ... (\(target.pointee.sources.count) total)" : ""
+        lines.append("  sources: [\(srcs)\(more)]")
+    }
+
+    fatalError(lines.joined(separator: "\n"))
+}
+
+@usableFromInline
+func describeNode(_ ref: NodeRef) -> String {
+    ref.owner._withUnsafeGuaranteedRef { $0.debugDescription }
 }

@@ -77,16 +77,16 @@ public final class Signal<T>: ReactiveNode {
     let usesDefaultEquality: Bool
 
     @inlinable
-    public convenience init(_ value: T, equals: ((T, T) -> Bool)? = nil) {
-        self.init(value: value, equals: equals, usesDefaultEquality: false)
+    public convenience init(_ value: T, label: String? = nil, equals: ((T, T) -> Bool)? = nil) {
+        self.init(value: value, label: label, equals: equals, usesDefaultEquality: false)
     }
 
     @inlinable
-    init(value: T, equals: ((T, T) -> Bool)?, usesDefaultEquality: Bool) {
+    init(value: T, label: String?, equals: ((T, T) -> Bool)?, usesDefaultEquality: Bool) {
         _value = value
         self.equals = equals
         self.usesDefaultEquality = usesDefaultEquality
-        super.init()
+        super.init(label: label)
         node.pointee.state = .clean
     }
 
@@ -110,8 +110,8 @@ func signalAccessConflict() -> Never {
 
 extension Signal where T: Equatable {
     @inlinable
-    public convenience init(_ value: T) {
-        self.init(value: value, equals: ==, usesDefaultEquality: true)
+    public convenience init(_ value: T, label: String? = nil) {
+        self.init(value: value, label: label, equals: ==, usesDefaultEquality: true)
     }
 
     @inlinable
@@ -139,16 +139,16 @@ extension Signal where T: Equatable {
 extension Signal {
     /// `@Signal(equals: ...) var x = value`
     @inlinable
-    public convenience init(wrappedValue: T, equals: ((T, T) -> Bool)? = nil) {
-        self.init(wrappedValue, equals: equals)
+    public convenience init(wrappedValue: T, label: String? = nil, equals: ((T, T) -> Bool)? = nil) {
+        self.init(wrappedValue, label: label, equals: equals)
     }
 }
 
 extension Signal where T: Equatable {
     /// `@Signal var x = value`
     @inlinable
-    public convenience init(wrappedValue: T) {
-        self.init(wrappedValue)
+    public convenience init(wrappedValue: T, label: String? = nil) {
+        self.init(wrappedValue, label: label)
     }
 
     // picks the `==` fast path of `value`

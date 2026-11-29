@@ -71,14 +71,15 @@ public struct ComputedMacro: BodyMacro, PeerMacro {
                     \(body)
                 }
                 """
+            let labelLiteral = "\(ownerType).\(header.rawName)"
             let storageDecl: DeclSyntax
             if let equals = header.equals {
                 storageDecl = """
-                    \(raw: isolationPrefix)private let \(raw: header.storageName) = ComputedStorage<\(raw: ownerType), \(header.type)>(equals: \(equals)) { $0.\(bodyName) }
+                    \(raw: isolationPrefix)private let \(raw: header.storageName) = ComputedStorage<\(raw: ownerType), \(header.type)>(label: \(literal: labelLiteral), equals: \(equals)) { $0.\(bodyName) }
                     """
             } else {
                 storageDecl = """
-                    \(raw: isolationPrefix)private let \(raw: header.storageName) = ComputedStorage<\(raw: ownerType), \(header.type)> { $0.\(bodyName) }
+                    \(raw: isolationPrefix)private let \(raw: header.storageName) = ComputedStorage<\(raw: ownerType), \(header.type)>(label: \(literal: labelLiteral)) { $0.\(bodyName) }
                     """
             }
             return [bodyDecl, storageDecl]
@@ -87,13 +88,13 @@ public struct ComputedMacro: BodyMacro, PeerMacro {
             let storageDecl: DeclSyntax
             if let equals = header.equals {
                 storageDecl = """
-                    \(raw: prefix)let \(raw: header.storageName) = Computed<\(header.type)>({
+                    \(raw: prefix)let \(raw: header.storageName) = Computed<\(header.type)>(label: \(literal: header.rawName), equals: \(equals)) {
                         \(body)
-                    }, equals: \(equals))
+                    }
                     """
             } else {
                 storageDecl = """
-                    \(raw: prefix)let \(raw: header.storageName) = Computed<\(header.type)> {
+                    \(raw: prefix)let \(raw: header.storageName) = Computed<\(header.type)>(label: \(literal: header.rawName)) {
                         \(body)
                     }
                     """

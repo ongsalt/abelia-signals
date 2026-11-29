@@ -790,8 +790,8 @@ struct Correctness {
         await #expect(processExitsWith: .failure) {
             var a: Computed<Box>!
             var b: Computed<Box>!
-            a = Computed({ Box(n: b.value.n + 1) }, equals: { $0.n == $1.n })
-            b = Computed({ Box(n: a.value.n + 1) }, equals: { $0.n == $1.n })
+            a = Computed(equals: { $0.n == $1.n }) { Box(n: b.value.n + 1) }
+            b = Computed(equals: { $0.n == $1.n }) { Box(n: a.value.n + 1) }
             blackHole(a.value)
         }
     }
@@ -817,5 +817,47 @@ struct Correctness {
             flag.value = false
             blackHole(c2.value)
         }
+    }
+
+    @Test("label: stored on Signal, Computed, Effect and included in debugDescription")
+    func nodeLabels() {
+        let s = Signal(1, label: "count")
+        let c = Computed(label: "doubled") { s.value * 2 }
+        let e = Effect(label: "log") { _ = c.value }
+        defer { e.dispose() }
+
+        #expect(s.label == "count")
+        #expect(c.label == "doubled")
+        #expect(e.label == "log")
+        #expect(s.debugDescription == "Signal<Int>(\"count\")")
+        #expect(c.debugDescription == "Computed<Int>(\"doubled\")")
+        #expect(e.debugDescription == "Effect(\"log\")")
+
+        c.label = "renamed"
+        #expect(c.debugDescription == "Computed<Int>(\"renamed\")")
+
+        let unlabeled = Signal(0)
+        #expect(unlabeled.label == nil)
+        #expect(unlabeled.debugDescription.hasPrefix("Signal<Int>(0x"))
+    }
+
+    @Test("cycle: fatalError prints labeled cycle chain and node info")
+    func computedCyclePrintsInfo() async {
+        let result = await #expect(
+            processExitsWith: .failure,
+            observing: [\.standardErrorContent]
+        ) {
+            var a: Computed<Int>!
+            var b: Computed<Int>!
+            var c: Computed<Int>!
+            a = Computed(label: "a") { b.value + 1 }
+            b = Computed(label: "b") { c.value + 1 }
+            c = Computed(label: "c") { a.value + 1 }
+            blackHole(a.value)
+        }
+        let stderr = String(decoding: result?.standardErrorContent ?? [], as: UTF8.self)
+        #expect(stderr.contains("cycle detected in dependency graph:"))
+        #expect(stderr.contains("Computed<Int>(\"a\") -> Computed<Int>(\"b\") -> Computed<Int>(\"c\") -> Computed<Int>(\"a\")"))
+        #expect(stderr.contains("node: Computed<Int>(\"a\")"))
     }
 }

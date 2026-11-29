@@ -1,19 +1,27 @@
-public class ReactiveNode {
+public class ReactiveNode: CustomDebugStringConvertible {
     // inlineeee
     @usableFromInline
     @exclusivity(unchecked)
     var storage: Node
 
+    /// Optional debug label for diagnostics (e.g. cycle detection, `dump()`).
+    public var label: String?
+
     /// Pointer to the inline `Node`. Stable for the object's lifetime: objects don't move.
     @inlinable
     var node: NodeRef {
-        // first and only stored property
+        // first and only stored property before `label`
         _getUnsafePointerToStoredProperties(self).assumingMemoryBound(to: Node.self)
     }
 
     @inlinable
-    init(isEffect: Bool = false, onRecompute: @escaping (ReactiveNode) -> Bool = { _ in true }) {
+    init(
+        isEffect: Bool = false,
+        label: String? = nil,
+        onRecompute: @escaping (ReactiveNode) -> Bool = { _ in true }
+    ) {
         storage = Node(isEffect: isEffect, onRecompute: onRecompute)
+        self.label = label
         // the layout assumptions `node` and `NodeRef.owner` rely on
         assert(
             withUnsafeMutablePointer(to: &storage) { $0 } == node,
@@ -25,6 +33,15 @@ public class ReactiveNode {
         )
 
         // keep `self` alive only when other node depends on this
+    }
+
+    public var debugDescription: String {
+        let typeName = String(describing: type(of: self))
+        if let label {
+            return "\(typeName)(\"\(label)\")"
+        }
+        let ptr = Unmanaged.passUnretained(self).toOpaque()
+        return "\(typeName)@\(ptr)"
     }
 
     // MARK: callback from Node side

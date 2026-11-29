@@ -1,19 +1,17 @@
 import AbeliaSignals
 
-let a = Signal(1)
-
-var c2: Computed<Int>?
-let c = Computed { a.value + (c2?.value ?? 0) }
-c2 = Computed { c.value + 1 }
-
-print("hihi")
-print("hihi \(c.value)")
-
-Task {
-    while !Task.isCancelled {
-        try await Task.sleep(for: .seconds(1))
-        print("c = \(c.value)")
-    }
+class Thing {
+    @Signal
+    var s: Int = 0
+    @Computed
+    var c1: Int { c2 + 1 }
+    @Computed
+    var c2: Int { c1 + 1 }
 }
 
-try await Task.sleep(for: .seconds(5))
+let i = Thing()
+
+print("hihi")
+print("\(i.c2)")
+
+// try await Task.sleep(for: .seconds(5))
