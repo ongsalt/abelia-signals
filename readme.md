@@ -78,7 +78,4 @@ let e2 = withEffectScheduler(scheduler) {
 Tracking state is thread-local and none of the types are `Sendable`, so a graph belongs to a single thread or actor. Avoid `sending` an `Effect` or `EffectScope` that was created inside a scope, an effect body, or `withEffectScheduler`, since its owner will still access it.
 
 # Todo
-- loop detection
-- yell when on another executor
-- propertyWrapper: `@Computed` property in a class that reference non signal field will make lifetime painful
 - observation
